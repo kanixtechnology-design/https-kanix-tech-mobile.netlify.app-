@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>Appointments | KANIX TECH MOBILE</title>
+<link rel="icon" href="favicon.png"><link rel="stylesheet" href="styles.css">
+<style>
+.tbl{width:100%;border-collapse:collapse}.tbl th,.tbl td{text-align:left;padding:.8rem;border-bottom:1px solid var(--line);vertical-align:top}.tbl th{color:var(--muted);font-weight:600}
+.act{display:flex;gap:.4rem;flex-wrap:wrap}.act button{background:#071022;color:#fff;border:1px solid var(--line);border-radius:8px;padding:.4rem .7rem;font:600 .9rem var(--body);cursor:pointer}
+.act .danger{border-color:var(--err);color:var(--err)}.tabs{display:flex;gap:.5rem;margin:1rem 0;flex-wrap:wrap}.tabs button[aria-pressed=true]{background:var(--blue);border-color:var(--cyan)}
+.tabs button{background:#071022;color:#fff;border:1px solid var(--line);border-radius:10px;padding:.55rem 1rem;font:600 1rem var(--body);cursor:pointer}
+.tag{padding:.15rem .6rem;border-radius:99px;font-size:.85rem;font-weight:600;border:1px solid}.tag.confirmed{color:var(--cyan)}.tag.completed{color:var(--ok)}.tag.cancelled{color:var(--err)}
+dialog{background:var(--card);color:#fff;border:1px solid var(--cyan);border-radius:16px;padding:1.5rem;width:min(420px,92vw)}dialog::backdrop{background:rgba(0,0,0,.7)}
+.scroll{overflow-x:auto}
+</style></head><body>
+<header class="site"><div class="wrap bar"><a class="brand" href="/"><img src="images/logo.png" alt="KANIX TECH MOBILE" height="44"></a><button id="logout" class="menu-btn" style="display:none">Sign out</button></div></header>
+<main class="wrap" style="padding:2rem 0 4rem">
+ <div id="login" class="panel" style="max-width:420px;margin:3rem auto"><h2>Owner sign in</h2>
+  <form id="login-form"><label>Password<input type="password" id="pw" autocomplete="current-password" required></label><div id="login-msg" role="alert"></div><div><button class="btn" type="submit">Sign in</button></div></form></div>
+ <div id="app" hidden>
+  <h1 style="font-size:2.4rem">Appointments</h1>
+  <div class="tabs" role="group" aria-label="View">
+   <button data-v="upcoming" aria-pressed="true">Upcoming</button><button data-v="all" aria-pressed="false">All</button><button data-v="messages" aria-pressed="false">Messages</button></div>
+  <div id="note"></div><div class="scroll panel" style="padding:.5rem"><table class="tbl"><thead id="thead"></thead><tbody id="tbody"></tbody></table></div>
+ </div>
+</main>
+<dialog id="dlg"><h3>Reschedule</h3><form method="dialog" id="rs-form">
+ <label>New date<input type="date" id="rs-date" required></label>
+ <label style="margin-top:1rem">New time<select id="rs-time" required></select></label>
+ <div id="rs-msg" role="alert"></div>
+ <div class="act" style="margin-top:1rem"><button class="btn" id="rs-save" value="save">Save new time</button><button class="btn ghost" value="cancel" formnovalidate>Close</button></div></form></dialog>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtTime=t=>{const[h,m]=t.split(':').map(Number);return`${h%12||12}:${String(m).padStart(2,'0')} ${h<12?'AM':'PM'}`};
+const fmtDate=d=>new Date(d+'T00:00:00').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',year:'numeric'});
+let view='upcoming',rows=[],cfg;
+const api=(u,o)=>fetch(u,{headers:{'Content-Type':'application/json'},...o}).then(async r=>({ok:r.ok,status:r.status,d:await r.json()}));
+
+async function load(){
+  const r=await api('/api/admin-appointments?view='+(view==='upcoming'?'':view));
+  if(r.status===401){$('#app').hidden=true;$('#login').hidden=false;$('#logout').style.display='none';return}
+  $('#login').hidden=true;$('#app').hidden=false;$('#logout').style.display='';
+  if(!r.ok){$('#note').innerHTML=`<div class="msg err">${esc(r.d.error)}</div>`;return}
+  $('#note').innerHTML='';
+  if(view==='messages'){
+    $('#thead').innerHTML='<tr><th>Received</th><th>Name</th><th>Contact</th><th>Message</th></tr>';
+    $('#tbody').innerHTML=r.d.messages.map(m=>`<tr><td>${new Date(m.created_at).toLocaleString()}</td><td>${esc(m.name)}</td><td>${esc(m.phone||'')}<br>${esc(m.email||'')}</td><td>${esc(m.message)}</td></tr>`).join('')||'<tr><td colspan="4">No messages yet.</td></tr>';return}
+  rows=r.d.appointments;
+  $('#thead').innerHTML='<tr><th>When</th><th>Customer</th><th>Repair</th><th>Location</th><th>Status</th><th>Actions</th></tr>';
+  $('#tbody').innerHTML=rows.map(a=>`<tr><td><strong>${fmtDate(a.appt_date)}</strong><br>${fmtTime(a.appt_time)}</td>
+   <td>${esc(a.customer_name)}<br><a href="tel:${esc(a.phone)}">${esc(a.phone)}</a> · <a href="sms:${esc(a.phone)}">text</a><br>${esc(a.email)}</td>
+   <td>${esc(a.iphone_model)}<br>${esc(a.repair)}<br><em style="color:var(--muted)">${esc(a.problem)}</em></td><td>${esc(a.address)}</td>
+   <td><span class="tag ${a.status}">${a.status}</span></td>
+   <td>${a.status==='confirmed'?`<div class="act"><button data-a="complete" data-id="${a.id}">Mark done</button><button data-a="reschedule" data-id="${a.id}">Reschedule</button><button class="danger" data-a="cancel" data-id="${a.id}">Cancel</button></div>`:''}</td></tr>`).join('')||'<tr><td colspan="6">No appointments to show.</td></tr>';
+}
+$('#login-form').addEventListener('submit',async e=>{e.preventDefault();
+  const r=await api('/api/admin-login',{method:'POST',body:JSON.stringify({password:$('#pw').value})});
+  if(r.ok){$('#pw').value='';load()}else $('#login-msg').innerHTML=`<div class="msg err">${esc(r.d.error)}</div>`});
+$('#logout').addEventListener('click',async()=>{await api('/api/admin-login',{method:'DELETE'});load()});
+document.querySelector('.tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;view=b.dataset.v;
+  document.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));load()});
+let target=null;
+$('#tbody').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const a=rows.find(x=>x.id===b.dataset.id);
+  if(b.dataset.a==='cancel'){if(!confirm(`Cancel ${a.customer_name}'s appointment? They will be emailed.`))return}
+  if(b.dataset.a==='complete'||b.dataset.a==='cancel'){const r=await api('/api/admin-appointments',{method:'PATCH',body:JSON.stringify({id:a.id,action:b.dataset.a})});if(!r.ok)alert(r.d.error);return load()}
+  target=a;$('#rs-msg').innerHTML='';$('#rs-date').value=a.appt_date;await fillSlots();$('#dlg').showModal()});
+async function fillSlots(){
+  cfg=cfg||await fetch('site-config.json').then(r=>r.json());
+  const d=$('#rs-date').value;if(!d)return;
+  const r=await api('/api/availability?date='+d);
+  $('#rs-time').innerHTML=(r.d.open?r.d.slots:cfg.booking.slots.map(t=>({time:t,available:false}))).map(s=>`<option value="${s.time}" ${s.available||(target&&d===target.appt_date&&s.time===target.appt_time)?'':'disabled'}>${fmtTime(s.time)}${s.available?'':' (taken/unavailable)'}</option>`).join('');
+}
+$('#rs-date').addEventListener('change',fillSlots);
+$('#rs-form').addEventListener('submit',async e=>{
+  if(e.submitter.value!=='save')return;e.preventDefault();
+  const r=await api('/api/admin-appointments',{method:'PATCH',body:JSON.stringify({id:target.id,action:'reschedule',date:$('#rs-date').value,time:$('#rs-time').value})});
+  if(r.ok){$('#dlg').close();load()}else $('#rs-msg').innerHTML=`<div class="msg err">${esc(r.d.error)}</div>`});
+load();
+</script></body></html>
